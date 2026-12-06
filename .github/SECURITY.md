@@ -4,6 +4,6 @@
 
 Please do not report security vulnerabilities through public GitHub issues.
 
-Instead, report them via GitHub's private [Security Advisories](../../security/advisories/new) feature. Include as much detail as possible: a description of the issue, steps to reproduce, and potential impact.
+Instead, report them through GitHub's private [Security Advisories](https://github.com/ranajahanzaib/book-interest-trend-monitor/security/advisories/new) feature.
 
-You can expect an acknowledgment within 48 hours and a resolution timeline once the issue is confirmed.
+Include the affected version, a description of the issue, steps to reproduce it, and its potential impact. After confirming the issue, the maintainers will coordinate disclosure and a fix with the reporter.

@@ -1,46 +1,26 @@
-## Contributing
+# Contributing
 
-We welcome contributions of all kinds to improve this project! Here's how you can get involved:
+Bug reports, documentation improvements, and code contributions are welcome. For substantial changes, open an issue first so the scope can be discussed before implementation.
 
-1. **Fork the Repository**: Start by forking the repository to your GitHub account.
+## Development setup
 
-2. **Clone Your Fork**: Clone the forked repository to your local machine:
+Install Go 1.27.4 or later, Node.js 22 or later, and pnpm 12.27.0. Then run:
 
-   ```bash
-   git clone <repo_url>
-   cd repo_dir
-   ```
+```sh
+make setup
+make test
+make lint
+make build
+```
 
-3. **Create a Branch**: Create a new branch for your feature or bug fix:
+To exercise the application with a small local fixture, run `make ingest-sample` and then `make dev`. The sample downloads at most 1,000 valid records per source and is not suitable for research conclusions. See [ingestion safeguards](docs/ingestion.md) before importing source data.
 
-   ```bash
-   git checkout -b feature-name
-   ```
+## Pull requests
 
-4. **Make Changes**: Make your changes to the codebase. Be sure to follow existing code style and conventions.
+Use a focused branch and describe the problem, the change, and any user-visible effects in the pull request. Include tests for behavior changes and update documentation when commands, configuration, API behavior, or data interpretation changes. Keep generated datasets, credentials, and local environment files out of commits.
 
-5. **Commit Changes**: Commit your changes with a clear and descriptive message:
+The project uses the existing Go formatting conventions and TypeScript checks. Run `make test`, `make lint`, and `make build` before submitting when those tools are available. If a check cannot run, include the reason in the pull request description.
 
-   ```bash
-   git commit -m "Add detailed description of the changes"
-   ```
+## Reporting issues
 
-6. **Push Changes**: Push your changes to your fork:
-
-   ```bash
-   git push origin feature-name
-   ```
-
-7. **Submit a Pull Request**: Open a pull request from your branch to the main repository's branch. Include a detailed description of your changes and the problem they solve.
-
-8. **Review and Feedback**: Participate in the review process. Make any requested changes, and your contribution will be merged!
-
-### Guidelines
-
-- Ensure your code follows the existing style and conventions.
-- Include tests for any new functionality or bug fixes.
-- Write clear, concise commit messages and pull request descriptions.
-
-### Issues
-
-Feel free to report bugs or suggest enhancements by creating an issue. Be sure to include detailed information about the problem and, if possible, steps to reproduce it.
+Use the [bug report](.github/ISSUE_TEMPLATE/bug_report.md) or [feature request](.github/ISSUE_TEMPLATE/feature_request.md) template. Do not include credentials, private data, or large dataset files in an issue. Report security vulnerabilities through the private process in [SECURITY.md](.github/SECURITY.md).
