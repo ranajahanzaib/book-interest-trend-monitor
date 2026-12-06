@@ -1,0 +1,10 @@
+.git
+.github
+.env*
+data
+build
+dist
+web/node_modules
+web/dist
+coverage
+*.log
