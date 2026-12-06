@@ -1,0 +1,7 @@
+# Deployment status
+
+The API and the two data CLIs run natively with Go. The API uses a published DuckDB file in read-only mode and follows the `data/warehouse/CURRENT` pointer at startup. Build a new generation separately; the builder validates views, then atomically updates that pointer. Restart the API after publication to load the new version. Keep prior generations and manifests for rollback.
+
+The repository includes multi-stage API/CLI and web images plus Compose services for the read-only API, frontend, bounded sample/full ingestion, and warehouse publication. Run `make docker-sample` to build the sample volume and launch the app; `make docker-up` starts without fetching data. The API mounts the dataset read-only and uses a separate temporary spill directory. Snapshot refresh scheduling, backup automation, statistical-analysis jobs, and production deployment hardening are still absent. Do not expose the development API as a public production service until authentication/abuse controls, operational monitoring, backup/restore, and a deployment review have been completed. No external service credentials are required for local development.
+
+The `data/` directory is ignored by Git and should be backed up separately if local imported snapshots must be retained. Preserve each generation directory and its manifest together. To roll back, repoint `data/warehouse/CURRENT` to a previous validated DuckDB file and restart the API.
