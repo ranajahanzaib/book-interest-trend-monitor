@@ -4,20 +4,13 @@ test.describe("Book Interest Trend Monitor UI", () => {
   test("renders dashboard shell and navigation", async ({ page, isMobile }) => {
     await page.goto("/");
     if (!isMobile) {
+      const nav = page.getByRole("navigation", { name: "Primary navigation" });
+      await expect(nav).toBeVisible();
+      await expect(nav.getByRole("button", { name: /Overview/i })).toBeVisible();
+      await expect(nav.getByRole("button", { name: /Trends/i })).toBeVisible();
+      await expect(nav.getByRole("button", { name: /Works/i })).toBeVisible();
       await expect(
-        page.getByRole("navigation", { name: "Primary navigation" }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Overview", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Trends", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Works", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Data quality", exact: true }),
+        nav.getByRole("button", { name: /Data quality/i }),
       ).toBeVisible();
     } else {
       await expect(page.locator(".app-shell")).toBeVisible();
