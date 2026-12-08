@@ -522,7 +522,10 @@ export default function App() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteIndex, setPaletteIndex] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
+  const paletteRef = useRef<HTMLInputElement>(null);
   const filters: Filters = useMemo(
     () => ({
       ...(startDate ? { start_date: startDate } : {}),
@@ -554,9 +557,11 @@ export default function App() {
     const shortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        searchRef.current?.focus();
+        setPaletteOpen((open) => !open);
+        setPaletteIndex(0);
       }
       if (event.key === "Escape") {
+        setPaletteOpen(false);
         setSearchText("");
         searchRef.current?.blur();
       }
@@ -564,6 +569,11 @@ export default function App() {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
+  useEffect(() => {
+    if (paletteOpen) {
+      window.setTimeout(() => paletteRef.current?.focus(), 0);
+    }
+  }, [paletteOpen]);
   const load = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
@@ -1660,6 +1670,125 @@ export default function App() {
             </section>
           </div>
         )}
+        {paletteOpen && (() => {
+          const query = searchText.trim().toLowerCase();
+          const fuzzy = (text: string) => {
+            if (!query) return true;
+            const target = text.toLowerCase();
+            if (target.includes(query)) return true;
+            let qi = 0;
+            for (let i = 0; i < target.length && qi < query.length; i++) {
+              if (target[i] === query[qi]) qi++;
+            }
+            return qi === query.length;
+          };
+          type PaletteItem = {
+            id: string;
+            category: string;
+            label: string;
+            hint: string;
+            onSelect: () => void;
+          };
+          const navItems: PaletteItem[] = [
+            { id: "nav-overview", category: "Navigation", label: "Overview", hint: "Dashboard summary", onSelect: () => setSection("Overview") },
+            { id: "nav-trends", category: "Navigation", label: "Trends", hint: "Historical signals", onSelect: () => setSection("Trends") },
+            { id: "nav-works", category: "Navigation", label: "Works", hint: "Ranked works table", onSelect: () => { setSection("Works"); document.getElementById("works")?.scrollIntoView({ behavior: "smooth" }); } },
+            { id: "nav-quality", category: "Navigation", label: "Data quality", hint: "Provenance & health", onSelect: () => { setSection("Data quality"); document.getElementById("quality")?.scrollIntoView({ behavior: "smooth" }); } },
+            { id: "act-layout", category: "Actions", label: "Customize layout", hint: "Toggle panels & preferences", onSelect: () => setSettingsOpen((v) => !v) },
+            { id: "act-theme", category: "Actions", label: dark ? "Switch to light theme" : "Switch to dark theme", hint: "Appearance", onSelect: () => setDark((v) => !v) },
+          ].filter((item) => fuzzy(`${item.label} ${item.hint} ${item.category}`));
+
+          const entityItems: PaletteItem[] = searchResults.map((row, idx) => {
+            const metric = String(row.metric ?? "work");
+            const category = metric === "subject" ? "Subjects" : metric === "author" ? "Authors" : "Works";
+            const id = String(row.work_id ?? row.subject_id ?? row.search_text ?? `item-${idx}`);
+            return {
+              id: `entity-${category}-${id}-${idx}`,
+              category,
+              label: String(row.search_text ?? id),
+              hint: id,
+              onSelect: () => {
+                if (row.work_id) openWork(row.work_id);
+              },
+            };
+          });
+
+          const allItems = [...entityItems, ...navItems];
+          const clampedIndex = allItems.length ? Math.min(paletteIndex, allItems.length - 1) : 0;
+          const categories = Array.from(new Set(allItems.map((item) => item.category)));
+
+          return (
+            <div
+              className="palette-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Command palette"
+              onClick={() => setPaletteOpen(false)}
+            >
+              <div className="palette-modal" onClick={(e) => e.stopPropagation()}>
+                <div className="palette-input-row">
+                  <Search size={16} />
+                  <input
+                    ref={paletteRef}
+                    value={searchText}
+                    onChange={(e) => {
+                      setSearchText(e.target.value);
+                      setPaletteIndex(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setPaletteIndex((i) => (allItems.length ? (i + 1) % allItems.length : 0));
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setPaletteIndex((i) => (allItems.length ? (i - 1 + allItems.length) % allItems.length : 0));
+                      } else if (e.key === "Enter" && allItems[clampedIndex]) {
+                        e.preventDefault();
+                        allItems[clampedIndex].onSelect();
+                        setPaletteOpen(false);
+                      }
+                    }}
+                    placeholder="Search works, authors, subjects, or jump to a view…"
+                    aria-label="Command palette search"
+                  />
+                  <kbd>ESC</kbd>
+                </div>
+                <div className="palette-list">
+                  {allItems.length === 0 ? (
+                    <div className="palette-empty">
+                      {searchError || "No matching works, subjects, or commands."}
+                    </div>
+                  ) : (
+                    categories.map((cat) => (
+                      <div className="palette-group" key={cat}>
+                        <div className="palette-group-title">{cat}</div>
+                        {allItems
+                          .filter((item) => item.category === cat)
+                          .map((item) => {
+                            const idx = allItems.indexOf(item);
+                            return (
+                              <button
+                                key={item.id}
+                                className={`palette-item ${idx === clampedIndex ? "active" : ""}`}
+                                onMouseEnter={() => setPaletteIndex(idx)}
+                                onClick={() => {
+                                  item.onSelect();
+                                  setPaletteOpen(false);
+                                }}
+                              >
+                                <span>{item.label}</span>
+                                <small>{item.hint}</small>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </main>
     </div>
   );
