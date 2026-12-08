@@ -21,6 +21,6 @@
   "devDependencies": {
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@playwright/test": "1.52.0"
+    "@playwright/test": "1.55.1"
   }
 }
