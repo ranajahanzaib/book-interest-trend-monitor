@@ -71,3 +71,18 @@ func TestCORSAllowlist(t *testing.T) {
 		t.Fatalf("denied origin status=%d", denied.Code)
 	}
 }
+
+func TestSwapDBInvalidatesCacheAndUpdatesSnapshot(t *testing.T) {
+	a := New(nil, Config{SnapshotID: "snap-1"})
+	a.cacheResponse("overview|snap-1|", []byte(`{"data":[]}`))
+	if _, ok := a.cached("overview|snap-1|"); !ok {
+		t.Fatal("expected cached entry before SwapDB")
+	}
+	a.SwapDB(nil, "snap-2")
+	if _, ok := a.cached("overview|snap-1|"); ok {
+		t.Fatal("expected cache to be invalidated after SwapDB")
+	}
+	if _, snap := a.currentDB(); snap != "snap-2" {
+		t.Fatalf("expected snapshot snap-2, got %q", snap)
+	}
+}

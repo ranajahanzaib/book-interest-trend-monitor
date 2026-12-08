@@ -51,6 +51,7 @@ type Response struct {
 }
 
 type API struct {
+	dbMu    sync.RWMutex
 	db      *sql.DB
 	cfg     Config
 	views   map[string]string
@@ -97,6 +98,29 @@ func New(db *sql.DB, cfg Config) *API {
 		cfg.ExportMaxRows = 5000
 	}
 	return &API{db: db, cfg: cfg, cache: map[string]cacheEntry{}, views: map[string]string{"overview": "api_overview", "activity": "api_activity", "trends": "api_trends", "works": "api_works", "work": "api_work", "work_activity": "api_work_activity", "work_ratings": "api_work_ratings", "work_shelves": "api_work_shelves", "subjects": "api_subjects", "subject": "api_subject", "subject_activity": "api_subject_activity", "subject_works": "api_subject_works", "rating_distribution": "api_rating_distribution", "rating_history": "api_rating_history", "shelf_composition": "api_shelf_composition", "anomalies": "api_anomalies", "anomaly": "api_anomaly", "seasonality": "api_seasonality", "compare": "api_compare", "snapshots": "api_snapshots", "snapshot_compare": "api_snapshot_compare", "datasets": "api_datasets", "dataset_health": "api_dataset_health", "search": "api_search", "export": "api_export"}}
+}
+
+// SwapDB atomically replaces the active warehouse connection and snapshot ID,
+// invalidating all cached analytical responses, and returns the previous *sql.DB.
+func (a *API) SwapDB(db *sql.DB, snapshotID string) *sql.DB {
+	a.dbMu.Lock()
+	old := a.db
+	a.db = db
+	if snapshotID != "" {
+		a.cfg.SnapshotID = snapshotID
+	}
+	a.dbMu.Unlock()
+
+	a.cacheMu.Lock()
+	a.cache = map[string]cacheEntry{}
+	a.cacheMu.Unlock()
+	return old
+}
+
+func (a *API) currentDB() (*sql.DB, string) {
+	a.dbMu.RLock()
+	defer a.dbMu.RUnlock()
+	return a.db, a.cfg.SnapshotID
 }
 
 func (a *API) cached(key string) ([]byte, bool) {
@@ -184,18 +208,19 @@ func (a *API) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"status": "ok"})
 }
 func (a *API) ready(w http.ResponseWriter, r *http.Request) {
-	if a.db == nil {
+	db, _ := a.currentDB()
+	if db == nil {
 		writeError(w, r, 503, "not_ready", "analytical warehouse is not configured")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 	defer cancel()
-	if err := a.db.PingContext(ctx); err != nil {
+	if err := db.PingContext(ctx); err != nil {
 		writeError(w, r, 503, "not_ready", "analytical warehouse is unavailable")
 		return
 	}
 	var snapshot string
-	if err := a.db.QueryRowContext(ctx, "SELECT snapshot_id FROM api_snapshots LIMIT 1").Scan(&snapshot); err != nil || snapshot == "" {
+	if err := db.QueryRowContext(ctx, "SELECT snapshot_id FROM api_snapshots LIMIT 1").Scan(&snapshot); err != nil || snapshot == "" {
 		writeError(w, r, 503, "not_ready", "published analytical views are unavailable")
 		return
 	}
@@ -292,7 +317,8 @@ func (a *API) query(key, description string) http.HandlerFunc {
 			writeError(w, r, 400, "invalid_request", "export limit exceeds configured maximum")
 			return
 		}
-		cacheKey := key + "|" + snapshot(filters, a.cfg.SnapshotID) + "|" + r.URL.Query().Encode()
+		db, defaultSnapshot := a.currentDB()
+		cacheKey := key + "|" + snapshot(filters, defaultSnapshot) + "|" + r.URL.Query().Encode()
 		if key != "export" {
 			if body, ok := a.cached(cacheKey); ok {
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -302,14 +328,14 @@ func (a *API) query(key, description string) http.HandlerFunc {
 				return
 			}
 		}
-		if a.db == nil {
+		if db == nil {
 			writeError(w, r, 503, "dataset_unavailable", "published analytical dataset is not configured")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), a.cfg.QueryTimeout)
 		defer cancel()
 		where := []string{"snapshot_id = ?"}
-		args := []any{snapshot(filters, a.cfg.SnapshotID)}
+		args := []any{snapshot(filters, defaultSnapshot)}
 		filterColumns := map[string]string{"work_id": "work_id", "subject_id": "subject_id", "shelf": "shelf", "metric": "metric", "normalization": "normalization", "attribution": "attribution", "interval": "interval", "comparison_period": "comparison_period", "anomaly_id": "anomaly_id"}
 		for _, key := range []string{"start_date", "end_date", "work_id", "subject_id", "shelf", "metric", "normalization", "attribution", "interval", "comparison_period", "anomaly_id"} {
 			if v := filters[key]; v != "" {
@@ -351,7 +377,7 @@ func (a *API) query(key, description string) http.HandlerFunc {
 		if key == "works" {
 			query = "SELECT snapshot_id,NULL::DATE AS date,work_id,NULL::VARCHAR AS subject_id,NULL::VARCHAR AS shelf,'work_summary'::VARCHAR AS metric,'raw'::VARCHAR AS normalization,NULL::VARCHAR AS attribution,'snapshot'::VARCHAR AS interval,NULL::VARCHAR AS comparison_period,sum(observation_count)::BIGINT AS observation_count,NULL::VARCHAR AS anomaly_id,work_id AS search_text,(sum(value*observation_count) FILTER(WHERE metric='rating')/nullif(sum(observation_count) FILTER(WHERE metric='rating'),0))::DOUBLE AS rating_mean,(sum(observation_count) FILTER(WHERE metric='rating'))::BIGINT AS rating_count,(sum(observation_count) FILTER(WHERE metric='shelf_entry'))::BIGINT AS shelf_count FROM api_work_activity WHERE " + strings.Join(where, " AND ") + " GROUP BY snapshot_id,work_id ORDER BY rating_count DESC NULLS LAST,shelf_count DESC NULLS LAST,work_id LIMIT ? OFFSET ?"
 		}
-		rows, e := a.db.QueryContext(ctx, query, args...)
+		rows, e := db.QueryContext(ctx, query, args...)
 		if e != nil {
 			writeError(w, r, 503, "dataset_unavailable", "published analytical view is unavailable")
 			return
@@ -362,7 +388,7 @@ func (a *API) query(key, description string) http.HandlerFunc {
 			writeError(w, r, 503, "query_failed", "analytical query failed")
 			return
 		}
-		meta := Metadata{SnapshotID: snapshot(filters, a.cfg.SnapshotID), Filters: filters, MetricDefinition: description, ObservationCount: observationCount(data), Warnings: []string{}}
+		meta := Metadata{SnapshotID: snapshot(filters, defaultSnapshot), Filters: filters, MetricDefinition: description, ObservationCount: observationCount(data), Warnings: []string{}}
 		meta.HasMore = hasMore
 		if hasMore {
 			meta.NextCursor = strconv.Itoa(offset + len(data))
