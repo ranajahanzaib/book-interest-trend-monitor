@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ranajahanzaib/book-interest-trend-monitor/internal/config"
 	"github.com/ranajahanzaib/book-interest-trend-monitor/internal/ingest"
 )
 
@@ -62,9 +63,18 @@ func main() {
 			os.Exit(1)
 		}
 	}()
-	limit := flag.Int64("limit", 1000, "maximum accepted rows per source (0 reads full rating and shelf files)")
+	cfg, cfgErr := config.Load()
+	if cfgErr != nil {
+		fatal(cfgErr)
+	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel})))
+	defaultLimit := int64(1000)
+	if cfg.DatasetMode == "full" {
+		defaultLimit = 0
+	}
+	limit := flag.Int64("limit", defaultLimit, "maximum accepted rows per source (0 reads full rating and shelf files)")
 	maxBytes := flag.Int64("max-download-bytes", hardDownloadLimit, "cumulative compressed-byte ceiling; cannot exceed 5 GiB")
-	outDir := flag.String("data-dir", env("DATA_DIR", "./data"), "root for imported files")
+	outDir := flag.String("data-dir", cfg.DataDir, "root for imported files")
 	flag.Parse()
 	if *limit < 0 {
 		fatal(fmt.Errorf("limit cannot be negative"))
@@ -295,11 +305,5 @@ func writeSource(client *http.Client, src source, downloadURL, snapshotID string
 	result.Stats = stats
 	result.Complete = !stats.Truncated
 	return result, nil
-}
-func env(k, d string) string {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-		return v
-	}
-	return d
 }
 func fatal(err error) { panic(err) }
