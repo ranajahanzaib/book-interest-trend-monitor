@@ -36,9 +36,9 @@ export type Filters = Partial<
   >
 > & { limit?: number; offset?: number };
 
+const env = (import.meta as ImportMeta & { env?: Record<string, string> }).env;
 const baseURL =
-  (import.meta as ImportMeta & { env?: Record<string, string> }).env
-    ?.VITE_API_URL ?? "http://localhost:8080";
+  env?.VITE_API_URL || env?.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 
 export async function apiGet<T>(
   path: string,

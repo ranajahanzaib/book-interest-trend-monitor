@@ -19,6 +19,7 @@ import (
 	"time"
 
 	_ "github.com/duckdb/duckdb-go/v2"
+	"github.com/ranajahanzaib/book-interest-trend-monitor/internal/config"
 )
 
 type manifest struct {
@@ -52,7 +53,12 @@ func main() {
 			os.Exit(1)
 		}
 	}()
-	dataDir := flag.String("data-dir", env("DATA_DIR", "./data"), "data directory")
+	cfg, err := config.Load()
+	if err != nil {
+		fatal(err)
+	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel})))
+	dataDir := flag.String("data-dir", cfg.DataDir, "data directory")
 	snapshot := flag.String("snapshot", "", "snapshot identifier under data/ingest")
 	flag.Parse()
 	id := strings.TrimSpace(*snapshot)

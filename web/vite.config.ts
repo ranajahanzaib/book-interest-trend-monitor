@@ -1,4 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-export default defineConfig({ plugins: [react()], server: { port: 3000 } });
+export default defineConfig({
+  plugins: [react()],
+  envPrefix: ["VITE_", "NEXT_PUBLIC_"],
+  server: { port: 3000 },
+});

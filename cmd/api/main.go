@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,14 +18,23 @@ import (
 
 	_ "github.com/duckdb/duckdb-go/v2"
 	"github.com/ranajahanzaib/book-interest-trend-monitor/internal/api"
+	"github.com/ranajahanzaib/book-interest-trend-monitor/internal/config"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	cfg, cfgErr := config.Load()
+	level := slog.LevelInfo
+	if cfgErr == nil {
+		level = cfg.LogLevel
+	}
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(logger)
-	addr := env("API_ADDR", ":8080")
-	defaultDBPath := filepath.Join(env("DATA_DIR", "./data"), "warehouse", "bookpulse.duckdb")
-	dbPath := env("DUCKDB_PATH", defaultDBPath)
+	if cfgErr != nil {
+		logger.Error("invalid configuration", "error", cfgErr)
+		os.Exit(1)
+	}
+	addr := cfg.APIAddr
+	dbPath := cfg.DuckDBPath
 	var pathErr error
 	dbPath, pathErr = resolvePublishedPath(dbPath)
 	if pathErr != nil {
@@ -35,12 +43,15 @@ func main() {
 	}
 	var db *sql.DB
 	if _, err := os.Stat(dbPath); err == nil {
-		tempDir := env("DUCKDB_TEMP_DIRECTORY", filepath.Join(filepath.Dir(dbPath), "tmp"))
+		tempDir := cfg.DuckDBTempDirectory
+		if tempDir == "" {
+			tempDir = filepath.Join(filepath.Dir(dbPath), "tmp")
+		}
 		if err := os.MkdirAll(tempDir, 0o755); err != nil {
 			logger.Error("create DuckDB spill directory", "error", err)
 			os.Exit(1)
 		}
-		params := url.Values{"access_mode": []string{"READ_ONLY"}, "threads": []string{strconv.Itoa(envInt("DUCKDB_THREADS", 4))}, "memory_limit": []string{memoryLimit()}, "temp_directory": []string{tempDir}}
+		params := url.Values{"access_mode": []string{"READ_ONLY"}, "threads": []string{strconv.Itoa(cfg.DuckDBThreads)}, "memory_limit": []string{cfg.DuckDBMemoryLimit}, "temp_directory": []string{tempDir}}
 		dsn := dbPath + "?" + params.Encode()
 		var e error
 		db, e = sql.Open("duckdb", dsn)
@@ -48,8 +59,8 @@ func main() {
 			logger.Error("open analytical warehouse", "error", e)
 			os.Exit(1)
 		}
-		db.SetMaxOpenConns(envInt("DUCKDB_MAX_CONNECTIONS", 4))
-		db.SetMaxIdleConns(envInt("DUCKDB_MAX_CONNECTIONS", 4))
+		db.SetMaxOpenConns(cfg.DuckDBMaxConnections)
+		db.SetMaxIdleConns(cfg.DuckDBMaxConnections)
 		db.SetConnMaxLifetime(0)
 		defer db.Close()
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -65,13 +76,7 @@ func main() {
 			snapshotID = "published"
 		}
 	}
-	origins := []string{}
-	for _, origin := range strings.Split(env("CORS_ORIGINS", "http://localhost:3000"), ",") {
-		if v := strings.TrimSpace(origin); v != "" {
-			origins = append(origins, v)
-		}
-	}
-	service := api.New(db, api.Config{SnapshotID: snapshotID, QueryTimeout: envDuration("QUERY_TIMEOUT", 8*time.Second), MaxLimit: 500, ExportMaxRows: 5000, AllowedOrigins: origins})
+	service := api.New(db, api.Config{SnapshotID: snapshotID, QueryTimeout: cfg.QueryTimeout, MaxLimit: 500, ExportMaxRows: 5000, AllowedOrigins: cfg.CORSOrigins})
 	srv := &http.Server{Addr: addr, Handler: service.Router(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -119,39 +124,4 @@ func resolvePublishedPath(configured string) (string, error) {
 		return "", fmt.Errorf("CURRENT target is not a regular file")
 	}
 	return resolved, nil
-}
-func env(k, d string) string {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-		return v
-	}
-	return d
-}
-func envInt(k string, d int) int {
-	v := strings.TrimSpace(os.Getenv(k))
-	if v == "" {
-		return d
-	}
-	n, e := strconv.Atoi(v)
-	if e != nil || n < 1 || n > 64 {
-		return d
-	}
-	return n
-}
-func envDuration(k string, d time.Duration) time.Duration {
-	v := strings.TrimSpace(os.Getenv(k))
-	if v == "" {
-		return d
-	}
-	n, e := time.ParseDuration(v)
-	if e != nil {
-		return d
-	}
-	return n
-}
-func memoryLimit() string {
-	v := strings.ToUpper(strings.TrimSpace(env("DUCKDB_MEMORY_LIMIT", "1GB")))
-	if !regexp.MustCompile(`^[1-9][0-9]*(KB|MB|GB|TB)$`).MatchString(v) {
-		return "1GB"
-	}
-	return v
 }
