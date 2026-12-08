@@ -50,6 +50,43 @@ type Response struct {
 	Metadata Metadata `json:"metadata"`
 }
 
+// AnalyticalRecord represents a typed time-series or dimensional observation row.
+type AnalyticalRecord struct {
+	SnapshotID       string   `json:"snapshot_id"`
+	Date             *string  `json:"date"`
+	WorkID           *string  `json:"work_id"`
+	SubjectID        *string  `json:"subject_id"`
+	Shelf            *string  `json:"shelf"`
+	Metric           string   `json:"metric"`
+	Normalization    string   `json:"normalization"`
+	Attribution      *string  `json:"attribution"`
+	Interval         string   `json:"interval"`
+	ComparisonPeriod *string  `json:"comparison_period"`
+	ObservationCount int64    `json:"observation_count"`
+	AnomalyID        *string  `json:"anomaly_id"`
+	SearchText       *string  `json:"search_text"`
+	Value            *float64 `json:"value"`
+}
+
+// WorkSummaryRecord represents a typed per-work aggregate row.
+type WorkSummaryRecord struct {
+	SnapshotID       string   `json:"snapshot_id"`
+	WorkID           string   `json:"work_id"`
+	ObservationCount int64    `json:"observation_count"`
+	RatingMean       *float64 `json:"rating_mean"`
+	RatingCount      *int64   `json:"rating_count"`
+	ShelfCount       *int64   `json:"shelf_count"`
+}
+
+// SnapshotRecord represents a typed dataset snapshot catalog entry.
+type SnapshotRecord struct {
+	SnapshotID   string  `json:"snapshot_id"`
+	Date         *string `json:"date"`
+	Mode         string  `json:"mode"`
+	SamplePrefix bool    `json:"sample_prefix"`
+	Warning      *string `json:"warning"`
+}
+
 type API struct {
 	dbMu    sync.RWMutex
 	db      *sql.DB
@@ -249,8 +286,28 @@ func (a *API) openapi(w http.ResponseWriter, r *http.Request) {
 		"warnings": map[string]any{"type": "array", "items": map[string]string{"type": "string"}}, "has_more": map[string]string{"type": "boolean"}, "next_cursor": map[string]string{"type": "string"},
 	}
 	components := map[string]any{"schemas": map[string]any{
-		"Response": map[string]any{"type": "object", "required": []string{"data", "metadata"}, "properties": map[string]any{"data": map[string]any{}, "metadata": map[string]any{"$ref": "#/components/schemas/Metadata"}}},
+		"Response": map[string]any{"type": "object", "required": []string{"data", "metadata"}, "properties": map[string]any{"data": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/AnalyticalRecord"}}, "metadata": map[string]any{"$ref": "#/components/schemas/Metadata"}}},
 		"Metadata": map[string]any{"type": "object", "required": []string{"snapshot_id", "filters", "metric_definition", "observation_count", "interval", "normalization", "coverage", "warnings", "has_more"}, "properties": metadataProperties},
+		"AnalyticalRecord": map[string]any{"type": "object", "required": []string{"snapshot_id", "metric", "normalization", "interval", "observation_count"}, "properties": map[string]any{
+			"snapshot_id": map[string]string{"type": "string"}, "date": map[string]any{"type": []string{"string", "null"}},
+			"work_id": map[string]any{"type": []string{"string", "null"}}, "subject_id": map[string]any{"type": []string{"string", "null"}},
+			"shelf": map[string]any{"type": []string{"string", "null"}}, "metric": map[string]string{"type": "string"},
+			"normalization": map[string]string{"type": "string"}, "attribution": map[string]any{"type": []string{"string", "null"}},
+			"interval": map[string]string{"type": "string"}, "comparison_period": map[string]any{"type": []string{"string", "null"}},
+			"observation_count": map[string]string{"type": "integer"}, "anomaly_id": map[string]any{"type": []string{"string", "null"}},
+			"search_text": map[string]any{"type": []string{"string", "null"}}, "value": map[string]any{"type": []string{"number", "null"}},
+		}},
+		"WorkSummaryRecord": map[string]any{"type": "object", "required": []string{"snapshot_id", "work_id", "observation_count"}, "properties": map[string]any{
+			"snapshot_id": map[string]string{"type": "string"}, "work_id": map[string]string{"type": "string"},
+			"observation_count": map[string]string{"type": "integer"}, "rating_mean": map[string]any{"type": []string{"number", "null"}},
+			"rating_count": map[string]any{"type": []string{"integer", "null"}}, "shelf_count": map[string]any{"type": []string{"integer", "null"}},
+		}},
+		"SnapshotRecord": map[string]any{"type": "object", "required": []string{"snapshot_id", "mode", "sample_prefix"}, "properties": map[string]any{
+			"snapshot_id": map[string]string{"type": "string"}, "date": map[string]any{"type": []string{"string", "null"}},
+			"mode": map[string]string{"type": "string"}, "sample_prefix": map[string]string{"type": "boolean"},
+			"warning": map[string]any{"type": []string{"string", "null"}},
+		}},
+		"ErrorResponse": map[string]any{"type": "object", "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"type": "object", "required": []string{"code", "message", "request_id"}, "properties": map[string]any{"code": map[string]string{"type": "string"}, "message": map[string]string{"type": "string"}, "request_id": map[string]string{"type": "string"}}}}},
 	}}
 	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]string{"title": "Book Interest Trend Monitor API", "version": "1.0.0"}, "paths": paths, "components": components})
 }
