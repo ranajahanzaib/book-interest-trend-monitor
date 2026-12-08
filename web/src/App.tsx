@@ -488,6 +488,15 @@ export default function App() {
       localStorage.getItem("bookpulse-default-interval") ??
       "day",
   );
+  const [signalCategory, setSignalCategory] = useState(
+    () => localStorage.getItem("bookpulse-signal-category") ?? "all",
+  );
+  const [comparisonEnabled, setComparisonEnabled] = useState(
+    () => localStorage.getItem("bookpulse-comparison-enabled") === "true",
+  );
+  const [comparisonPeriod, setComparisonPeriod] = useState(
+    () => localStorage.getItem("bookpulse-comparison-period") ?? "previous_period",
+  );
   const [shareCopied, setShareCopied] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [selectedWorkID, setSelectedWorkID] = useState(() =>
@@ -961,18 +970,69 @@ export default function App() {
                   <option value="month">Monthly</option>
                 </select>
               </label>
+              <label className="range-preference">
+                Preferred signal category
+                <select
+                  value={signalCategory}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setSignalCategory(next);
+                    localStorage.setItem("bookpulse-signal-category", next);
+                  }}
+                >
+                  <option value="all">All signals</option>
+                  <option value="rating">Ratings only</option>
+                  <option value="shelf_entry">Reading-log shelves only</option>
+                </select>
+              </label>
+              <label className="range-preference">
+                <span>
+                  <input
+                    type="checkbox"
+                    checked={comparisonEnabled}
+                    onChange={(event) => {
+                      const next = event.target.checked;
+                      setComparisonEnabled(next);
+                      localStorage.setItem(
+                        "bookpulse-comparison-enabled",
+                        String(next),
+                      );
+                    }}
+                  />{" "}
+                  Enable comparison period
+                </span>
+                {comparisonEnabled && (
+                  <select
+                    value={comparisonPeriod}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setComparisonPeriod(next);
+                      localStorage.setItem("bookpulse-comparison-period", next);
+                    }}
+                  >
+                    <option value="previous_period">Previous period</option>
+                    <option value="year_over_year">Year over year</option>
+                  </select>
+                )}
+              </label>
               <button
                 className="restore-button"
                 onClick={() => {
                   setPanels(defaults);
                   setDefaultRange("all");
                   setDefaultInterval("day");
+                  setSignalCategory("all");
+                  setComparisonEnabled(false);
+                  setComparisonPeriod("previous_period");
                   setStartDate("");
                   setEndDate("");
                   setPanelOrder(["signals", "shelves", "distribution"]);
                   localStorage.removeItem("bookpulse-layout");
                   localStorage.removeItem("bookpulse-default-range");
                   localStorage.removeItem("bookpulse-default-interval");
+                  localStorage.removeItem("bookpulse-signal-category");
+                  localStorage.removeItem("bookpulse-comparison-enabled");
+                  localStorage.removeItem("bookpulse-comparison-period");
                   localStorage.removeItem("bookpulse-panel-order");
                 }}
               >
