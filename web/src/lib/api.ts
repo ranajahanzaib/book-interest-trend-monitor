@@ -11,6 +11,42 @@ export type ApiMetadata = {
   next_cursor?: string;
 };
 
+export type AnalyticalRecord = {
+  snapshot_id: string;
+  date: string | null;
+  work_id: string | null;
+  subject_id: string | null;
+  shelf: string | null;
+  metric: string;
+  normalization: string;
+  attribution: string | null;
+  interval: string;
+  comparison_period: string | null;
+  observation_count: number;
+  anomaly_id: string | null;
+  search_text: string | null;
+  value: number | null;
+  [key: string]: unknown;
+};
+
+export type WorkSummaryRecord = AnalyticalRecord & {
+  rating_mean: number | null;
+  rating_count: number | null;
+  shelf_count: number | null;
+};
+
+export type SnapshotRecord = AnalyticalRecord & {
+  mode: string;
+  sample_prefix: boolean;
+  warning: string | null;
+};
+
+export type DatasetHealthRecord = AnalyticalRecord & {
+  rows_accepted: number;
+  rows_rejected: number;
+  complete: boolean;
+};
+
 export type ApiResponse<T> = { data: T; metadata: ApiMetadata };
 export type ApiError = {
   error: { code: string; message: string; request_id: string };
@@ -31,6 +67,7 @@ export type Filters = Partial<
     | "comparison_period"
     | "sort"
     | "cursor"
+    | "format"
     | "q",
     string
   >
@@ -65,31 +102,89 @@ export async function apiGet<T>(
 
 export const api = {
   overview: (filters?: Filters, signal?: AbortSignal) =>
-    apiGet<Record<string, unknown>[]>("/api/v1/overview", filters, signal),
+    apiGet<AnalyticalRecord[]>("/api/v1/overview", filters, signal),
   activity: (filters?: Filters, signal?: AbortSignal) =>
-    apiGet<Record<string, unknown>[]>("/api/v1/activity", filters, signal),
+    apiGet<AnalyticalRecord[]>("/api/v1/activity", filters, signal),
   trends: (filters?: Filters, signal?: AbortSignal) =>
-    apiGet<Record<string, unknown>[]>("/api/v1/trends", filters, signal),
+    apiGet<AnalyticalRecord[]>("/api/v1/trends", filters, signal),
   works: (filters?: Filters, signal?: AbortSignal) =>
-    apiGet<Record<string, unknown>[]>("/api/v1/works", filters, signal),
+    apiGet<WorkSummaryRecord[]>("/api/v1/works", filters, signal),
   work: (id: string, filters?: Filters, signal?: AbortSignal) =>
-    apiGet<Record<string, unknown>[]>(
+    apiGet<WorkSummaryRecord[]>(
       `/api/v1/works/${encodeURIComponent(id)}`,
       filters,
       signal,
     ),
   workActivity: (id: string, filters?: Filters, signal?: AbortSignal) =>
-    apiGet<Record<string, unknown>[]>(
+    apiGet<AnalyticalRecord[]>(
       `/api/v1/works/${encodeURIComponent(id)}/activity`,
       filters,
       signal,
     ),
+  workRatings: (id: string, filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>(
+      `/api/v1/works/${encodeURIComponent(id)}/ratings`,
+      filters,
+      signal,
+    ),
+  workShelves: (id: string, filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>(
+      `/api/v1/works/${encodeURIComponent(id)}/shelves`,
+      filters,
+      signal,
+    ),
   subjects: (filters?: Filters, signal?: AbortSignal) =>
-    apiGet<Record<string, unknown>[]>("/api/v1/subjects", filters, signal),
+    apiGet<AnalyticalRecord[]>("/api/v1/subjects", filters, signal),
+  subject: (id: string, filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>(
+      `/api/v1/subjects/${encodeURIComponent(id)}`,
+      filters,
+      signal,
+    ),
+  subjectActivity: (id: string, filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>(
+      `/api/v1/subjects/${encodeURIComponent(id)}/activity`,
+      filters,
+      signal,
+    ),
+  subjectWorks: (id: string, filters?: Filters, signal?: AbortSignal) =>
+    apiGet<WorkSummaryRecord[]>(
+      `/api/v1/subjects/${encodeURIComponent(id)}/works`,
+      filters,
+      signal,
+    ),
+  ratingDistribution: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>("/api/v1/ratings/distribution", filters, signal),
+  ratingHistory: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>("/api/v1/ratings/history", filters, signal),
+  shelfComposition: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>("/api/v1/shelves/composition", filters, signal),
+  anomalies: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>("/api/v1/anomalies", filters, signal),
+  anomaly: (id: string, filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>(
+      `/api/v1/anomalies/${encodeURIComponent(id)}`,
+      filters,
+      signal,
+    ),
+  seasonality: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>("/api/v1/seasonality", filters, signal),
+  compare: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>("/api/v1/compare", filters, signal),
+  snapshots: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<SnapshotRecord[]>("/api/v1/snapshots", filters, signal),
+  snapshotCompare: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>("/api/v1/snapshots/compare", filters, signal),
+  datasets: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<SnapshotRecord[]>("/api/v1/datasets", filters, signal),
+  datasetHealth: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<DatasetHealthRecord[]>("/api/v1/datasets/health", filters, signal),
   search: (q: string, filters?: Filters, signal?: AbortSignal) =>
-    apiGet<Record<string, unknown>[]>(
+    apiGet<AnalyticalRecord[]>(
       "/api/v1/search",
       { ...filters, q },
       signal,
     ),
+  export: (filters?: Filters, signal?: AbortSignal) =>
+    apiGet<AnalyticalRecord[]>("/api/v1/export", filters, signal),
 };
