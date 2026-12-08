@@ -336,16 +336,16 @@ func (a *API) query(key, description string) http.HandlerFunc {
 		defer cancel()
 		where := []string{"snapshot_id = ?"}
 		args := []any{snapshot(filters, defaultSnapshot)}
-		filterColumns := map[string]string{"work_id": "work_id", "subject_id": "subject_id", "shelf": "shelf", "metric": "metric", "normalization": "normalization", "attribution": "attribution", "interval": "interval", "comparison_period": "comparison_period", "anomaly_id": "anomaly_id"}
-		for _, key := range []string{"start_date", "end_date", "work_id", "subject_id", "shelf", "metric", "normalization", "attribution", "interval", "comparison_period", "anomaly_id"} {
-			if v := filters[key]; v != "" {
-				switch key {
+		filterColumns := map[string]string{"work_id": "work_id", "subject_id": "subject_id", "shelf": "shelf", "metric": "metric", "attribution": "attribution", "anomaly_id": "anomaly_id"}
+		for _, fk := range []string{"start_date", "end_date", "work_id", "subject_id", "shelf", "metric", "attribution", "anomaly_id"} {
+			if v := filters[fk]; v != "" {
+				switch fk {
 				case "start_date":
 					where = append(where, "date >= ?")
 				case "end_date":
 					where = append(where, "date <= ?")
 				default:
-					where = append(where, filterColumns[key]+" = ?")
+					where = append(where, filterColumns[fk]+" = ?")
 				}
 				args = append(args, v)
 			}
@@ -377,6 +377,45 @@ func (a *API) query(key, description string) http.HandlerFunc {
 		if key == "works" {
 			query = "SELECT snapshot_id,NULL::DATE AS date,work_id,NULL::VARCHAR AS subject_id,NULL::VARCHAR AS shelf,'work_summary'::VARCHAR AS metric,'raw'::VARCHAR AS normalization,NULL::VARCHAR AS attribution,'snapshot'::VARCHAR AS interval,NULL::VARCHAR AS comparison_period,sum(observation_count)::BIGINT AS observation_count,NULL::VARCHAR AS anomaly_id,work_id AS search_text,(sum(value*observation_count) FILTER(WHERE metric='rating')/nullif(sum(observation_count) FILTER(WHERE metric='rating'),0))::DOUBLE AS rating_mean,(sum(observation_count) FILTER(WHERE metric='rating'))::BIGINT AS rating_count,(sum(observation_count) FILTER(WHERE metric='shelf_entry'))::BIGINT AS shelf_count FROM api_work_activity WHERE " + strings.Join(where, " AND ") + " GROUP BY snapshot_id,work_id ORDER BY rating_count DESC NULLS LAST,shelf_count DESC NULLS LAST,work_id LIMIT ? OFFSET ?"
 		}
+		if key == "trends" || key == "activity" || key == "work_activity" {
+			interval := filters["interval"]
+			if interval == "" {
+				interval = "day"
+			}
+			norm := filters["normalization"]
+			if norm == "" {
+				norm = "raw"
+			}
+			comp := filters["comparison_period"]
+			dateExpr := "date"
+			if interval == "week" {
+				dateExpr = "date_trunc('week', date)::DATE"
+			} else if interval == "month" {
+				dateExpr = "date_trunc('month', date)::DATE"
+			}
+			workExpr := "NULL::VARCHAR AS work_id"
+			workGroup := ""
+			if key == "activity" || key == "work_activity" {
+				workExpr = "work_id"
+				workGroup = ",work_id"
+			}
+			valueExpr := "CASE WHEN metric='rating' THEN sum(value*observation_count)/nullif(sum(observation_count),0) ELSE NULL END::DOUBLE"
+			if norm == "share" {
+				valueExpr = "(sum(observation_count)::DOUBLE / nullif(sum(sum(observation_count)) OVER (PARTITION BY snapshot_id, metric), 0))::DOUBLE"
+			} else if norm == "per_1k" {
+				valueExpr = "((sum(observation_count)::DOUBLE * 1000.0) / nullif(sum(sum(observation_count)) OVER (PARTITION BY snapshot_id, metric), 0))::DOUBLE"
+			}
+			compSelect := "NULL::VARCHAR AS comparison_period"
+			deltaSelect := ""
+			if comp != "" {
+				compSelect = fmt.Sprintf("'%s'::VARCHAR AS comparison_period", comp)
+				deltaSelect = ",(sum(observation_count)::BIGINT - lag(sum(observation_count)::BIGINT) OVER (PARTITION BY snapshot_id, metric, shelf" + workGroup + " ORDER BY " + dateExpr + "))::BIGINT AS delta_observation_count"
+			}
+			query = fmt.Sprintf(
+				"SELECT snapshot_id,%s AS date,%s,NULL::VARCHAR AS subject_id,shelf,metric,'%s'::VARCHAR AS normalization,attribution,'%s'::VARCHAR AS interval,%s,sum(observation_count)::BIGINT AS observation_count,NULL::VARCHAR AS anomaly_id,NULL::VARCHAR AS search_text,%s AS value%s FROM %s WHERE %s GROUP BY snapshot_id,%s%s,shelf,metric,attribution ORDER BY %s LIMIT ? OFFSET ?",
+				dateExpr, workExpr, norm, interval, compSelect, valueExpr, deltaSelect, view, strings.Join(where, " AND "), dateExpr, workGroup, order,
+			)
+		}
 		rows, e := db.QueryContext(ctx, query, args...)
 		if e != nil {
 			writeError(w, r, 503, "dataset_unavailable", "published analytical view is unavailable")
@@ -388,7 +427,16 @@ func (a *API) query(key, description string) http.HandlerFunc {
 			writeError(w, r, 503, "query_failed", "analytical query failed")
 			return
 		}
-		meta := Metadata{SnapshotID: snapshot(filters, defaultSnapshot), Filters: filters, MetricDefinition: description, ObservationCount: observationCount(data), Warnings: []string{}}
+		meta := Metadata{
+			SnapshotID:       snapshot(filters, defaultSnapshot),
+			Filters:          filters,
+			MetricDefinition: description,
+			ObservationCount: observationCount(data),
+			Interval:         "day",
+			Normalization:    "raw",
+			Coverage:         computeCoverage(data),
+			Warnings:         []string{},
+		}
 		meta.HasMore = hasMore
 		if hasMore {
 			meta.NextCursor = strconv.Itoa(offset + len(data))
@@ -483,6 +531,27 @@ func parseQuery(r *http.Request, max int) (map[string]string, int, int, error) {
 		case "Want to Read", "Currently Reading", "Already Read", "Stopped Reading":
 		default:
 			return nil, 0, 0, errors.New("shelf must be a supported Open Library reading shelf")
+		}
+	}
+	if interval := filters["interval"]; interval != "" {
+		switch interval {
+		case "day", "week", "month":
+		default:
+			return nil, 0, 0, errors.New("interval must be day, week, or month")
+		}
+	}
+	if norm := filters["normalization"]; norm != "" {
+		switch norm {
+		case "raw", "share", "per_1k":
+		default:
+			return nil, 0, 0, errors.New("normalization must be raw, share, or per_1k")
+		}
+	}
+	if comp := filters["comparison_period"]; comp != "" {
+		switch comp {
+		case "previous_period", "year_over_year":
+		default:
+			return nil, 0, 0, errors.New("comparison_period must be previous_period or year_over_year")
 		}
 	}
 	limit := 100
@@ -637,4 +706,19 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
 	writeJSON(w, status, ErrorResponse{Error: ErrorBody{Code: code, Message: message, RequestID: RequestIDFrom(r.Context())}})
+}
+
+func computeCoverage(rows []map[string]any) *float64 {
+	if len(rows) == 0 {
+		v := 0.0
+		return &v
+	}
+	covered := 0
+	for _, row := range rows {
+		if row["value"] != nil || row["rating_mean"] != nil || row["observation_count"] != nil {
+			covered++
+		}
+	}
+	v := float64(covered) / float64(len(rows))
+	return &v
 }
