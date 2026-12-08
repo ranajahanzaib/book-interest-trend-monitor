@@ -28,6 +28,10 @@ func testDB(t *testing.T) *sql.DB {
 		db.Close()
 		t.Fatal(err)
 	}
+	if _, err = db.ExecContext(context.Background(), `CREATE VIEW api_trends AS SELECT * FROM api_overview`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
 	if _, err = db.ExecContext(context.Background(), `CREATE VIEW api_work_activity AS SELECT * FROM api_overview`); err != nil {
 		db.Close()
 		t.Fatal(err)
@@ -87,6 +91,14 @@ func benchDB(b *testing.B) *sql.DB {
 		db.Close()
 		b.Fatal(err)
 	}
+	if _, err = db.ExecContext(context.Background(), `CREATE VIEW api_activity AS SELECT * FROM api_overview`); err != nil {
+		db.Close()
+		b.Fatal(err)
+	}
+	if _, err = db.ExecContext(context.Background(), `CREATE VIEW api_trends AS SELECT * FROM api_overview`); err != nil {
+		db.Close()
+		b.Fatal(err)
+	}
 	if _, err = db.ExecContext(context.Background(), `CREATE VIEW api_work_activity AS SELECT * FROM api_overview`); err != nil {
 		db.Close()
 		b.Fatal(err)
@@ -128,6 +140,36 @@ func BenchmarkWorksAggregateQuery(b *testing.B) {
 		if w.Code != 200 {
 			b.Fatalf("works status=%d", w.Code)
 		}
+	}
+}
+
+func TestDynamicIntervalNormalizationComparisonAndCoverage(t *testing.T) {
+	db := testDB(t)
+	h := New(db, Config{SnapshotID: "snap-a", MaxLimit: 50}).Router()
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/trends?snapshot_id=snap-a&interval=month&normalization=share&comparison_period=previous_period", nil))
+	if w.Code != 200 {
+		t.Fatalf("trends status=%d body=%s", w.Code, w.Body.String())
+	}
+	var body struct {
+		Data     []map[string]any `json:"data"`
+		Metadata Metadata         `json:"metadata"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Data) != 1 {
+		t.Fatalf("expected 1 monthly bucket, got %d", len(body.Data))
+	}
+	if body.Metadata.Interval != "month" || body.Metadata.Normalization != "share" {
+		t.Fatalf("unexpected metadata interval/normalization: %+v", body.Metadata)
+	}
+	if body.Metadata.Coverage == nil || *body.Metadata.Coverage != 1.0 {
+		t.Fatalf("expected coverage 1.0, got %v", body.Metadata.Coverage)
+	}
+	if got := body.Data[0]["value"].(float64); got != 1.0 {
+		t.Fatalf("expected share value 1.0 for single bucket, got %v", got)
 	}
 }
 
