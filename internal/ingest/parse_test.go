@@ -67,3 +67,37 @@ func TestParseTsvRejectsWrongColumnCount(t *testing.T) {
 		t.Fatalf("stats=%+v", stats)
 	}
 }
+
+func TestParseWorksAndAuthors(t *testing.T) {
+	worksInput := "/type/work\t/works/OL1W\t1\t2024-01-01\t{\"title\":\"Dune\",\"subjects\":[\"Science Fiction\",\"Classics\"],\"covers\":[-1,12345],\"authors\":[{\"author\":{\"key\":\"/authors/OL10A\"}}]}\n" +
+		"/type/work\t/works/bad\t1\t2024-01-01\t{\"title\":\"Bad\"}\n" +
+		"/type/work\t/works/OL2W\t1\t2024-01-01\tnot-json\n"
+	var works []WorkMeta
+	wStats, err := ParseWorks(strings.NewReader(worksInput), 0, func(w WorkMeta) error {
+		works = append(works, w)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wStats.RowsAccepted != 1 || wStats.RowsRejected != 2 || len(works) != 1 {
+		t.Fatalf("unexpected work stats=%+v works=%+v", wStats, works)
+	}
+	if works[0].WorkID != "OL1W" || works[0].Title != "Dune" || *works[0].CoverID != 12345 || len(works[0].AuthorIDs) != 1 || len(works[0].Subjects) != 2 {
+		t.Fatalf("unexpected work parsed: %+v", works[0])
+	}
+
+	authorsInput := "/type/author\t/authors/OL10A\t1\t2024-01-01\t{\"name\":\"Frank Herbert\"}\n" +
+		"/type/author\t/authors/OL11A\t1\t2024-01-01\t{\"name\":\"\"}\n"
+	var authors []AuthorMeta
+	aStats, err := ParseAuthors(strings.NewReader(authorsInput), 0, func(a AuthorMeta) error {
+		authors = append(authors, a)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if aStats.RowsAccepted != 1 || aStats.RowsRejected != 1 || len(authors) != 1 || authors[0].Name != "Frank Herbert" {
+		t.Fatalf("unexpected author stats=%+v authors=%+v", aStats, authors)
+	}
+}
