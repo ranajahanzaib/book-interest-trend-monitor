@@ -75,6 +75,62 @@ func TestWorksAggregateAppliesSelectedDateRange(t *testing.T) {
 	}
 }
 
+func benchDB(b *testing.B) *sql.DB {
+	b.Helper()
+	db, err := sql.Open("duckdb", filepath.Join(b.TempDir(), "api-bench.duckdb"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	db.SetMaxOpenConns(4)
+	_, err = db.ExecContext(context.Background(), `CREATE TABLE api_overview(snapshot_id VARCHAR,date DATE,work_id VARCHAR,subject_id VARCHAR,shelf VARCHAR,metric VARCHAR,normalization VARCHAR,attribution VARCHAR,interval VARCHAR,comparison_period VARCHAR,observation_count BIGINT,anomaly_id VARCHAR,search_text VARCHAR,value DOUBLE)`)
+	if err != nil {
+		db.Close()
+		b.Fatal(err)
+	}
+	if _, err = db.ExecContext(context.Background(), `CREATE VIEW api_work_activity AS SELECT * FROM api_overview`); err != nil {
+		db.Close()
+		b.Fatal(err)
+	}
+	for _, row := range []struct {
+		date  string
+		count int
+		value float64
+	}{{"2024-01-01", 3, 3.5}, {"2024-01-02", 2, 4}, {"2024-01-03", 1, 5}} {
+		if _, err := db.Exec(`INSERT INTO api_overview VALUES('snap-a',?::DATE,'OL1W',NULL,NULL,'rating','raw',NULL,'day',NULL,?,NULL,NULL,?)`, row.date, row.count, row.value); err != nil {
+			db.Close()
+			b.Fatal(err)
+		}
+	}
+	b.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func BenchmarkOverviewQuery(b *testing.B) {
+	a := New(benchDB(b), Config{SnapshotID: "snap-a", MaxLimit: 50})
+	h := a.query("overview", "Dashboard metrics")
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/overview?snapshot_id=snap-a", nil))
+		if w.Code != 200 {
+			b.Fatalf("overview status=%d", w.Code)
+		}
+	}
+}
+
+func BenchmarkWorksAggregateQuery(b *testing.B) {
+	a := New(benchDB(b), Config{SnapshotID: "snap-a", MaxLimit: 50})
+	h := a.query("works", "Search and rank works")
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/works?snapshot_id=snap-a", nil))
+		if w.Code != 200 {
+			b.Fatalf("works status=%d", w.Code)
+		}
+	}
+}
+
 func TestDuckDBSnapshotFiltersAndCursorPagination(t *testing.T) {
 	h := New(testDB(t), Config{SnapshotID: "snap-a", MaxLimit: 50}).Router()
 	first := httptest.NewRecorder()
