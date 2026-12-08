@@ -75,7 +75,7 @@ jobs:
           push: false
 
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [go, web]
     steps:
       - uses: actions/checkout@v4
@@ -96,7 +96,7 @@ jobs:
       - name: Install web dependencies and Playwright
         working-directory: web
         run: |
-          pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
           pnpm build
       - name: Run API + Playwright E2E tests
