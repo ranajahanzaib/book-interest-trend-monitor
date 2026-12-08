@@ -101,6 +101,8 @@ jobs:
           pnpm build
       - name: Run API + Playwright E2E tests
         working-directory: web
+        env:
+          CORS_ORIGINS: http://127.0.0.1:3000,http://localhost:3000
         run: |
           ../build/api &
           API_PID=$!
