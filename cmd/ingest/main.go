@@ -75,6 +75,7 @@ func main() {
 	limit := flag.Int64("limit", defaultLimit, "maximum accepted rows per source (0 reads full rating and shelf files)")
 	maxBytes := flag.Int64("max-download-bytes", hardDownloadLimit, "cumulative compressed-byte ceiling; cannot exceed 5 GiB")
 	outDir := flag.String("data-dir", cfg.DataDir, "root for imported files")
+	includeCatalog := flag.Bool("include-catalog", false, "also stream-import Open Library works and authors catalog dumps")
 	flag.Parse()
 	if *limit < 0 {
 		fatal(fmt.Errorf("limit cannot be negative"))
@@ -94,7 +95,14 @@ func main() {
 	}}
 	ratings := source{name: "ratings", latestURL: "https://openlibrary.org/data/ol_dump_ratings_latest.txt.gz", headers: []string{"snapshot_id", "work_id", "edition_id", "rating", "date"}}
 	shelf := source{name: "reading_log", latestURL: "https://openlibrary.org/data/ol_dump_reading-log_latest.txt.gz", headers: []string{"snapshot_id", "work_id", "edition_id", "shelf", "date"}}
-	resolved, sourceDate, err := resolveSources(client, []source{ratings, shelf})
+	sources := []source{ratings, shelf}
+	if *includeCatalog {
+		sources = append(sources,
+			source{name: "works", latestURL: "https://openlibrary.org/data/ol_dump_works_latest.txt.gz", headers: []string{"snapshot_id", "work_id", "title", "author_ids", "subjects", "cover_id"}},
+			source{name: "authors", latestURL: "https://openlibrary.org/data/ol_dump_authors_latest.txt.gz", headers: []string{"snapshot_id", "author_id", "name"}},
+		)
+	}
+	resolved, sourceDate, err := resolveSources(client, sources)
 	if err != nil {
 		fatal(err)
 	}
@@ -184,7 +192,7 @@ type resolvedSource struct {
 	url    string
 }
 
-var dumpDate = regexp.MustCompile(`ol_dump_(?:ratings|reading-log)_([0-9]{4}-[0-9]{2}-[0-9]{2})\.txt\.gz$`)
+var dumpDate = regexp.MustCompile(`ol_dump_(?:ratings|reading-log|works|authors)_([0-9]{4}-[0-9]{2}-[0-9]{2})\.txt\.gz$`)
 
 func resolveSources(client *http.Client, sources []source) ([]resolvedSource, string, error) {
 	out := make([]resolvedSource, 0, len(sources))
@@ -283,6 +291,18 @@ func writeSource(client *http.Client, src source, downloadURL, snapshotID string
 				edition = *v.EditionID
 			}
 			return emit([]string{"", v.WorkID, edition, v.Shelf, v.Date})
+		})
+	case "works":
+		stats, err = ingest.ParseWorks(gz, limit, func(v ingest.WorkMeta) error {
+			cover := ""
+			if v.CoverID != nil {
+				cover = strconv.FormatInt(*v.CoverID, 10)
+			}
+			return emit([]string{"", v.WorkID, v.Title, strings.Join(v.AuthorIDs, "|"), strings.Join(v.Subjects, "|"), cover})
+		})
+	case "authors":
+		stats, err = ingest.ParseAuthors(gz, limit, func(v ingest.AuthorMeta) error {
+			return emit([]string{"", v.AuthorID, v.Name})
 		})
 	default:
 		err = fmt.Errorf("unsupported source %q", src.name)
